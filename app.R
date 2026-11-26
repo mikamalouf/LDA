@@ -258,7 +258,26 @@ concordance_plots_ui <- function(){
                             # Add level 5 header for Bead threshold
                             h5(strong("Concordance"), style = "font-size:110%"),
                             
-                            p("Concordance is a way to view the technical variation across plates. This page will compare MFI values across two plates.", style = "font-size:100%"),
+                            p("In this context, ",
+                              strong("concordance refers to the agreement and consistency between plates."), style = "font-size:100%"),
+                            p("To do this, the standard control values of each plate are compared to see whether there are deviations in the MFI values. In theory and in a perfect world, plate x and plate y will match exactly for
+                            each standard control. " , style = "font-size:100%"),
+                            
+                            p("On this page, we will compare how close Plate x aligns with Plate y (x=y AKA a 45 degree angle). This is measured by calculating", 
+                              tags$a(
+                                href = "https://www.jstor.org/stable/2532051?origin=crossref&seq=1",
+                                strong("Lin's Concordance Correlation Coefficient."),
+                                target = "_blank"
+                                ), style = "font-size:100%"),
+                            p("Just like Pearson's correlation, a perfect fit with ",
+                              tags$a(
+                                href = "https://cran.r-project.org/web/packages/DescTools/refman/DescTools.html#CCC",
+                                "Lin's CCC is measured with 1.",
+                                target = "_blank"), 
+                              "Good harmonisation between plates = 1.", 
+                              style = "font-size:100%"),
+                            
+                            p("Concordance is a way to view the technical variation across plates. This page will compare MFI values across two plates.  Please select which plates you would like to compare.", style = "font-size:100%"),
                             
                             hr(),
                             
@@ -274,20 +293,29 @@ concordance_plots_ui <- function(){
                               inputId = "plate_selection_y",
                               label = "Select Plate (y axis):",
                               choices = NULL
-                            ),
+                            ) #,
                             
-                            uiOutput("antigen_filter_ui")
+                            # uiOutput("antigen_filter_ui")
                ),
                             
                mainPanel(
+                 
                  h4("MFI Concordance Between Plates"),
-                 p("Each point represents a matched standard and dilution."),
-                 uiOutput("concordance_plot_ui"),
-                 hr(),
-                 h4("Concordance Statistics"),
-                 DT::dataTableOutput("concordance_table")
-               )
-    ))
+                   
+                   tabsetPanel(
+                     
+                     # Subtab Standard controls
+                     tabPanel(
+                       "Concordance Plot",
+                       p("Each point represents a matched standard and dilution."),
+                       uiOutput("concordance_plot_ui"),
+                     ),
+                     
+                     # Subtab Background controls
+                     tabPanel("Concordance Statistics",
+                              DT::dataTableOutput("concordance_table")
+                     )))))
+             
   }
 
 std_curve_plots_ui <- function(){
@@ -334,6 +362,8 @@ levey_jennings_plots_ui <- function(){
           "These plots can help identify antigens or plates that are not performing consistently."
         ),
         
+        uiOutput("levey_jennings_select_standard_points"),
+        
         hr(),
         
         p(
@@ -349,15 +379,14 @@ levey_jennings_plots_ui <- function(){
           # Subtab Standard controls
           tabPanel(
             "Levey-Jennings - Standard Controls",
-            # h4("Levey-Jennings plots - Standard controls"),
-            plotlyOutput("levey_jennings_standard_plot", height = "2600px")
+            uiOutput("levey_jennings_standard_plot_ui") #, height = "2600px")
           ),
           
           # Subtab Background controls
           tabPanel(
             "Levey-Jennings - Background",
             # h4("Levey-Jennings plots - Background controls"),
-            plotlyOutput("levey_jennings_background_plot", height = "2600px")
+            uiOutput("levey_jennings_background_plot_ui") #, height = "2600px")
             ),
           
           # Subtab Coefficient of variation
@@ -994,19 +1023,19 @@ server <- function(input, output, session) {
     )
   })
   
-  # Antigen selector: select one or more antigens, or all antigens
-  output$antigen_filter_ui <- renderUI({
-    req(d())
-    
-    selectizeInput(
-      inputId = "concordance_antigens",
-      label = "Select antigens:",
-      choices = d()$ags,
-      selected = d()$ags,
-      multiple = TRUE,
-      options = list(plugins = list("remove_button"))
-    )
-  })
+  # # Antigen selector: select one or more antigens, or all antigens <- honestly not needed anymore and more of a faff. can keep in case it is better when downloading figures
+  # output$antigen_filter_ui <- renderUI({
+  #   req(d())
+  #   
+  #   selectizeInput(
+  #     inputId = "concordance_antigens",
+  #     label = "Select antigens:",
+  #     choices = d()$ags,
+  #     selected = d()$ags,
+  #     multiple = TRUE,
+  #     options = list(plugins = list("remove_button"))
+  #   )
+  # })
   
   
   # ---- Prepare matchd concordance across plates ----
@@ -1195,12 +1224,9 @@ server <- function(input, output, session) {
   # ------ Size concordance plots like with the bead-count plots ------ #
   output$concordance_plot_ui <- renderUI({
     
-    req(concordance_data(), input$concordance_antigens)
+    req(concordance_data()) #, input$concordance_antigens)
     
-    selected_antigens <- intersect(
-      input$concordance_antigens,
-      unique(concordance_data()$Antigen)
-    )
+    selected_antigens <- unique(concordance_data()$Antigen) # intersect(input$concordance_antigens, unique(concordance_data()$Antigen))
     
     req(length(selected_antigens) > 0)
     
@@ -1237,10 +1263,10 @@ server <- function(input, output, session) {
   # ----- Plot one concordance scatterplot per antigen ----- #
   output$concordance_plot <- plotly::renderPlotly({
     
-    req(concordance_data(), input$concordance_antigens)
+    req(concordance_data()) #, input$concordance_antigens)
     
     df <- concordance_data()
-    selected_antigens <- input$concordance_antigens
+    selected_antigens <- unique(concordance_data()$Antigen) # input$concordance_antigens
     
     df <- df[df$Antigen %in% selected_antigens, , drop = FALSE]
     
@@ -1255,7 +1281,7 @@ server <- function(input, output, session) {
     df$Antigen <- factor(df$Antigen, levels = selected_antigens)
     
     n_ags <- length(selected_antigens)
-    n_rows <- ceiling(length(selected_antigens) / 3)
+    n_rows <- ceiling(length(selected_antigens) / 2)
     plot_height <- max(600, n_rows * 320)
     
     # Create informative hover labels for every point
@@ -1272,11 +1298,9 @@ server <- function(input, output, session) {
     
     # Plot
     p <- ggplot(df, aes(x = MFI_X, y = MFI_Y)) +
-      geom_abline(
-        intercept = 0, slope = 1,
-        linetype = "dashed", colour = "cornflowerblue") +
+      geom_abline(intercept = 0, slope = 1, linetype = "dashed", colour = "cornflowerblue") +
       geom_point(aes(text = HoverLabel), size = 2.5) +
-      facet_wrap(~ Antigen, scales = "free", ncol = 3) +
+      facet_wrap(~ Antigen, scales = "free", ncol = 2) +
       labs(
         title = paste("Plate Concordance:", input$plate_selection_x, "vs", input$plate_selection_y),
         x = paste(input$plate_selection_x, " MFI"),
@@ -1292,7 +1316,7 @@ server <- function(input, output, session) {
         )
     
     # Convert the complete faceted plot to Plotly
-    n_rows <- ceiling(length(unique(df$Antigen)) / 3)
+    n_rows <- ceiling(length(unique(df$Antigen)) / 2)
     plot_height <- max(600, n_rows * 320)
       
     # Convert to an interactive Plotly chart
@@ -1300,42 +1324,19 @@ server <- function(input, output, session) {
       plotly::layout(
         autosize = TRUE,
         margin = list(l = 65, r = 25, t = 80, b = 65)
-      ) |>
+      ) %>%
       plotly::config(responsive = TRUE)
    })
-  #   
-  #   # Arrange the separate plots into three columns
-  #   n_rows <- ceiling(length(plot_list) / 3)
-  #   
-  #   combined_plot <- plotly::subplot(
-  #     plot_list,
-  #     nrows = n_rows,
-  #     shareX = FALSE, shareY = FALSE,
-  #     titleX = TRUE, titleY = TRUE, margin = 0.06
-  #   )
-  #   
-  #   # Add an overall title and responsive layout
-  #   combined_plot |>
-  #     plotly::layout(
-  #       title = list(
-  #         text = paste("Plate Concordance:", input$plate_selection_x, "vs", input$plate_selection_y),
-  #         x = 0.5),
-  #       autosize = TRUE,
-  #       margin = list(l = 65, r = 25, t = 85, b = 65)
-  #     ) |>
-  #     plotly::config(
-  #       responsive = TRUE
-  #     )
-  # })
+
   
   # ---- Concordance stats table by antigen ----- #
   # Calculate concordance statistics separately for each antigen
   output$concordance_table <- DT::renderDataTable({
   
     req(concordance_data())
-    req(input$concordance_antigens)
+    # req(input$concordance_antigens)
     df <- concordance_data()
-    df <- df[df$Antigen %in% input$concordance_antigens, , drop = FALSE]
+    # df <- df[df$Antigen %in% input$concordance_antigens, , drop = FALSE]
     
     validate(
       need(nrow(df) > 0, "No matched measurements available.")
@@ -1364,10 +1365,15 @@ server <- function(input, output, session) {
         NA_real_
       }
       
+      # Lin's Concordance Correlation Coefficient (CCC) - better measure of x=y than Pearsons (45 degrees on plot)
+      lins_CCC <- CCC(x, y)$rho.c
+      lins_CCC_clean <- sprintf("%.2f (%.2f - %.2f)", lins_CCC$est, lins_CCC$lwr.ci, lins_CCC$upr.ci)
+      
       data.frame(
         Antigen = antigen_name,
         # 'Matched points' = n,
         'Pearson (r)' = pearson_r,
+        'Lin Concordance Correlation Coefficient (CCC)' = lins_CCC_clean, 
         'MFI difference (Plate Y minus Plate X)' = mean(y - x),
         check.names = FALSE,
         stringsAsFactors = FALSE
@@ -1380,11 +1386,12 @@ server <- function(input, output, session) {
     DT::datatable(
       result,
       rownames = FALSE,
-      options = list(pageLength = 25, scrollX = TRUE)
-    ) |>
+      options = list(pageLength = 50, scrollX = TRUE)
+    ) %>%
       DT::formatRound(
         columns = c(
           "Pearson (r)", "MFI difference (Plate Y minus Plate X)"
+          
         ),
         digits = 3
       )
@@ -1877,7 +1884,7 @@ server <- function(input, output, session) {
       
       # Identify antigen columns (starting from column 3)
       first_plate <- plates[[plate_names[1]]]
-      antigen_cols <- names(first_plate)[3:ncol(first_plate)]
+      antigen_cols <- names(first_plate)[2:ncol(first_plate)]
       
       # Extract standard samples and MFI values from every plate
       df_list <- lapply(plate_names, function(plate_name) {
@@ -1998,12 +2005,7 @@ server <- function(input, output, session) {
       ) +
         geom_point(size = 2.5, alpha = 0.8) +
         geom_line() +
-        facet_wrap(
-          ~ Antigen,
-          scales = "free",
-          ncol = 3,
-          
-        ) +
+        facet_wrap(~ Antigen, scales = "free", ncol = 2) +
         scale_x_continuous(
           breaks = log10(axis_data$DilutionFactor),
           labels = axis_data$Dilution
@@ -2031,10 +2033,7 @@ server <- function(input, output, session) {
           )
         )
       
-      plot_height <- max(
-        600,
-        ceiling(length(unique(df$Antigen)) / 3) * 280
-      )
+      plot_height <- max(600, ceiling(length(unique(df$Antigen)) / 2) * 280)
       
       plotly::ggplotly(
         p,
@@ -2058,15 +2057,23 @@ server <- function(input, output, session) {
 
     # ----- Levey Jennings plots -----
     # Select dilution for Levey-Jennings plot across plates
-    output$levey_jennings_select_points <- renderUI({
-      choices <- user_dilutions()
-      req(length(choices) > 0)
+    output$levey_jennings_select_standard_points <- renderUI({
+      
+      mapping <- standard_mapping()
+      req(mapping)
+      req("Standard" %in% names(mapping))
+      
+      standard_choices <- unique(mapping$Standard)
+      standard_choices <- standard_choices[!is.na(standard_choices)]
+      
+      req(length(standard_choices) > 0)
       selectInput(
-        "levey_dilution",
-        "Select dilution",
-        choices = choices,
-        selected = choices[1]
-      )
+          inputId = "levey_standard_curve",
+          label = "Select standard curve dilution:",
+          choices = standard_choices,
+          selected = standard_choices[1]
+        )
+  
     })
 
     # ## Generate Levey-Jennings plots for each antigen
@@ -2112,33 +2119,32 @@ server <- function(input, output, session) {
     ## Standard control Levey-Jennings plot
     output$levey_jennings_standard_plot <- renderPlotly({
       
-      req(input$fileUpload, input$levey_dilution, d(), ag())
-      
+      req(input$fileUpload)
+      mapping <- standard_mapping()
       all_data <- d()$combineddatesplates
       
-      # Get the submitted standard-to-dilution mapping
-      mapping <- standard_mapping()
-      req(mapping)
+      req(input$levey_standard_curve)
       
-      # Standardise dilution formatting for comparison
-      clean_dilution <- function(x) {
-        x <- gsub(":", "/", as.character(x), fixed = TRUE)
-        gsub("\\s+", "", x)
-      }
+      selected_labels <- mapping$Sample[mapping$Standard == input$levey_standard_curve]
       
-      selected_labels <- mapping$Sample[clean_dilution(mapping$Dilution) == clean_dilution(input$levey_dilution)]
+      # # Standardise dilution formatting for comparison
+      # clean_dilution <- function(x) {
+      #   x <- gsub(":", "/", as.character(x), fixed = TRUE)
+      #   gsub("\\s+", "", x)
+      # }
+      
+      # selected_labels <- mapping$Sample[clean_dilution(mapping$Dilution) == clean_dilution(input$levey_dilution)]
       
       # Match the full sample labels exactly
-      standard_data <- all_data[tolower(trimws(as.character(all_data$Sample))) %in%tolower(trimws(as.character(selected_labels))), , drop = FALSE]
+      standard_data <- all_data[trimws(as.character(all_data$Sample)) %in% trimws(as.character(selected_labels)), , drop = FALSE]
       
-      print("Selected standard samples:")
-      print(unique(standard_data$Sample))
+      print("Selected standard curve:")
+      print(input$levey_standard_curve)
+      
+      # print("Selected standard samples:")
+      # print(unique(standard_data$Sample))
       
       validate(
-        need(
-          length(selected_labels) > 0,
-          "No standard samples are assigned to this dilution."
-        ),
         need(
           nrow(standard_data) > 0,
           "No matching standard samples were found in the uploaded data."
@@ -2155,18 +2161,25 @@ server <- function(input, output, session) {
       ) %>%
         plotly::layout(
           legend = list(
-            orientation = "h",
-            x = 0.5,
-            xanchor = "center",
-            y = 0,
-            yanchor = "bottom"
-          ),
-          margin = list(
-            t = 40,
-            b = 60
-          )
+            orientation = "h", x = 0.5, xanchor = "center", y = 0, yanchor = "bottom"),
+          margin = list(t = 40, b = 60)
         )
     })
+    
+      # Update the Levey Jennings Standard plot to be same height as the beads
+      output$levey_jennings_standard_plot_ui <- renderUI({
+        
+        req(ag())
+        
+        n_ags <- length(ag())
+        
+        plot_height <- max(600, ceiling(n_ags / 2) * 450)
+        
+        plotlyOutput(
+          "levey_jennings_standard_plot",
+          height = paste0(plot_height, "px")
+        )
+      })
     
     
     ## Background control Levey-Jennings plot
@@ -2216,10 +2229,9 @@ server <- function(input, output, session) {
         )
       )
       
-      p <- levey.jennings.plot(sample_data = background_data, ag_list = ag(), plot_title = "Levey-Jennings plots - Background controls")
+      p <- levey.jennings.plot(sample_data = background_data, ag_list = ag(), plot_title = "Levey-Jennings plots - Background controls", average_by_plate = TRUE)
       
-      # plot_height <- max(600, ceiling(length(unique(length(ag()))) / 3) * 280)
-      
+      # plot_height <- max(600, ceiling(length(unique(length(ag()))) / 2) * 280)
       plotly::ggplotly(
         p,
         tooltip = "text"
@@ -2228,14 +2240,32 @@ server <- function(input, output, session) {
           legend = list(
             orientation = "h",
             x = 0.5,
-            xanchor = "center"
+            xanchor = "center",
+            y = 0,
+            yanchor = "bottom"
           ),
           margin = list(
-            t = 50,
-            b = 70
+            t = 40,
+            b = 60
           )
         )
     })
+        
+        # Update the levey jennings background plots to be same height as beads
+        output$levey_jennings_background_plot_ui <- renderUI({
+          
+          req(ag())
+          
+          n_ags <- length(ag())
+          
+          plot_height <- max(600, ceiling(n_ags / 2) * 450)
+          
+          plotlyOutput(
+            "levey_jennings_background_plot",
+            height = paste0(plot_height, "px")
+          )
+        })
+
     
     ## Plots coefficient of variation across dilutions to see consistency of replicates
     output$coefv_plots <- renderUI({

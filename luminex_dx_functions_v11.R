@@ -13,6 +13,8 @@ library(nls2)
 library(lattice)
 library(plyr)
 library(tidyverse)
+library(DescTools)
+
 
 split_to_list<-function(input,size){
   containers<-list()
@@ -1486,40 +1488,40 @@ levey.jennings <- function (data, std_label, blank_label, dilution, ag_list, by_
 ### ### ### ### ### ### ### ### ### ### ##
 ##### "levey.jennings.plot" function #####
 ### ### ### ### ### ### ### ### ### ### ##  
-levey.jennings.plot <- function(sample_data, ag_list, plot_title) {
+levey.jennings.plot <- function(sample_data, ag_list, plot_title, average_by_plate = FALSE) {
     
     # Keep only the columns needed for plotting
-    plot_data <- sample_data |>
-      dplyr::select(plate, Sample, dplyr::all_of(ag_list)) |>
-      tidyr::pivot_longer(
-        cols = dplyr::all_of(ag_list),
+    plot_data <- sample_data %>%
+      dplyr::select(plate, Sample, all_of(ag_list)) %>%
+      pivot_longer(
+        cols = all_of(ag_list),
         names_to = "Antigen",
         values_to = "MFI"
-      ) |>
-      dplyr::mutate(
+      ) %>%
+      mutate(
         Plate = factor(as.character(plate)),
         MFI = suppressWarnings(as.numeric(as.character(MFI)))
-      ) |>
-      dplyr::filter(is.finite(MFI))
+      ) %>%
+      filter(is.finite(MFI))
     
     if (nrow(plot_data) == 0) {
       stop("No valid MFI values were found for this plot.")
     }
     
     # Calculate the mean and SD across all uploaded plates
-    reference_stats <- plot_data |>
-      dplyr::group_by(Antigen) |>
-      dplyr::summarise(
+    reference_stats <- plot_data %>%
+      group_by(Antigen) %>%
+      summarise(
         Mean = mean(MFI, na.rm = TRUE),
         SD = sd(MFI, na.rm = TRUE),
         .groups = "drop"
       )
     
     # Classify point based on if it is outside SD and by how much
-    plot_data <- plot_data |>
-      dplyr::left_join(reference_stats, by = "Antigen") |>
+    plot_data <- plot_data %>%
+      left_join(reference_stats, by = "Antigen") %>%
       dplyr::mutate(
-        SD_category = dplyr::case_when(
+        SD_category = case_when(
           is.na(SD) | SD == 0 ~ "Within 1 SD",
           abs(MFI - Mean) <= SD ~ "Within 1 SD",
           abs(MFI - Mean) <= 2 * SD ~ "Outside 1 SD",
@@ -1529,28 +1531,22 @@ levey.jennings.plot <- function(sample_data, ag_list, plot_title) {
     
     # Create the mean and SD reference lines
     reference_lines <- dplyr::bind_rows(
-      reference_stats |>
-        dplyr::transmute(Antigen, Line = "Mean", Value = Mean),
+      # Mean line
+      reference_stats %>% transmute(Antigen, Line = "Mean", Value = Mean),
       
-      reference_stats |>
-        dplyr::transmute(Antigen, Line = "1 SD", Value = Mean + SD),
+      # 1 SD line
+      reference_stats %>% transmute(Antigen, Line = "1 SD", Value = Mean + SD),
+      reference_stats %>% transmute(Antigen, Line = "1 SD", Value = Mean - SD),
       
-      reference_stats |>
-        dplyr::transmute(Antigen, Line = "1 SD", Value = Mean - SD),
+      # 2 SD line
+      reference_stats %>% transmute(Antigen, Line = "2 SD", Value = Mean + 2 * SD),
+      reference_stats %>% transmute(Antigen, Line = "2 SD", Value = Mean - 2 * SD),
       
-      reference_stats |>
-        dplyr::transmute(Antigen, Line = "2 SD", Value = Mean + 2 * SD),
-      
-      reference_stats |>
-        dplyr::transmute(Antigen, Line = "2 SD", Value = Mean - 2 * SD),
-      
-      reference_stats |>
-        dplyr::transmute(Antigen, Line = "3 SD", Value = Mean + 3 * SD),
-      
-      reference_stats |>
-        dplyr::transmute(Antigen, Line = "3 SD", Value = Mean - 3 * SD)
-    ) |>
-      dplyr::filter(is.finite(Value)) |>
+      # 3 SD line
+      reference_stats %>% transmute(Antigen, Line = "3 SD", Value = Mean + 3 * SD),
+      reference_stats %>% transmute(Antigen, Line = "3 SD", Value = Mean - 3 * SD)
+    ) %>%
+      dplyr::filter(is.finite(Value)) %>%
       dplyr::mutate(
         Line = factor(
           Line,
@@ -1560,27 +1556,40 @@ levey.jennings.plot <- function(sample_data, ag_list, plot_title) {
         )
       )
     
+    if (average_by_plate == FALSE){
+      
+      plot_data <- plot_data
+      
+    } else {
+      
+      plot_data <- plot_data %>%
+        group_by(plate, Antigen) |>
+        dplyr::mutate(
+          MFI = mean(MFI, na.rm = TRUE),
+          .groups = "drop"
+        )
+    }
+    
     # Create the faceted plot
     p <- ggplot2::ggplot(
       plot_data,
-      ggplot2::aes(
-        x = Plate,
-        y = MFI,
+      aes(x = Plate, y = MFI,
         text = paste0(
           "<b>Plate:</b> ", Plate,
           "<br><b>Sample:</b> ", Sample,
           "<br><b>Antigen:</b> ", Antigen,
-          "<br><b>MFI:</b> ", round(MFI, 1)
-        )
+          "<br><b>MFI:</b> ", round(MFI, 1))
       )
     ) +
-      ggplot2::geom_point(aes(colour = SD_category), size = 2.5, alpha = 0.8) +
-      ggplot2::scale_colour_manual(values = c(
+      geom_hline(data = reference_lines, aes(yintercept = Value, linetype = Line), colour = "grey35", linewidth = 0.6) +
+      facet_wrap(~ Antigen, scales = "free_y", ncol = 2, drop = TRUE) +
+      geom_point(aes(colour = SD_category), size = 2.5) +
+      geom_line() + 
+      scale_colour_manual(values = c(
           "Within 1 SD" = "#2684C7",
           "Outside 1 SD" = "#F0E442", # "#F4C542"
           "Outside 2 SD" = "#D55E00", #"#F28E2B","#E69F00"
-          "Outside 3 SD" = "#DC267F" #"#D62728"  
-        ),
+          "Outside 3 SD" = "#DC267F" ), #"#D62728"  
         breaks = c(
           "Within 1 SD",
           "Outside 1 SD",
@@ -1588,40 +1597,29 @@ levey.jennings.plot <- function(sample_data, ag_list, plot_title) {
           "Outside 3 SD"
         ),
         name = "Control variation") +
-      geom_line() +
       guides(color = "none") +
-      ggplot2::geom_hline(data = reference_lines, ggplot2::aes(yintercept = Value, linetype = Line), colour = "grey35", linewidth = 0.6) +
-      ggplot2::facet_wrap(~ Antigen, scales = "free_y", ncol = 3) +
-      ggplot2::scale_linetype_manual(
+      scale_linetype_manual(
         values = c(
           # "Mean" = "solid",
           "1 SD" = "dotted",
           "2 SD" = "dashed",
           "3 SD" = "dotdash")
       ) +
-      ggplot2::labs(
+      labs(
         title = plot_title,
         x = "Plate",
         y = "Median MFI"
       ) +
-      ggplot2::theme_minimal(base_size = 12) +
-      ggplot2::theme(
-        axis.text.x = ggplot2::element_text(
-          angle = 35,
-          hjust = 1
-        ),
-        strip.text = ggplot2::element_text(face = "bold"),
+      theme_minimal(base_size = 12) +
+      theme(
+        axis.text.x = element_text(angle = 35, hjust = 1),
+        # aspect.ratio = 0.8,
+        strip.text = element_text(face = "bold", size = 10),
         legend.position = "bottom",
-        # panel.spacing = grid::unit(0.7, "lines")
-        panel.spacing = unit(0.5, "lines"),
+        panel.spacing = unit(0.3, "lines"),
         legend.box.margin = margin(t = -10),
         legend.margin = margin(t = -5),
-        plot.margin = margin(
-          t = 5,
-          r = 5,
-          b = 0,
-          l = 5
-        )
+        plot.margin = margin(2, 2, 2, 2)
       )
     
     return(p)
