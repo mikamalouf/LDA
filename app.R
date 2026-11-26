@@ -344,22 +344,28 @@ levey_jennings_plots_ui <- function(){
       
       mainPanel(
         
-        h4("Levey-Jennings plots"),
-        uiOutput("levey_jennings_plots"),
-        # h5("Standard controls"),
-        # plotlyOutput("levey_jennings_standard_plot"),
-        # 
-        # h5("Standard background wells"),
-        # plotlyOutput("levey_jennings_background_plot"),
-        
-        hr(),
-        
-        h4("Coefficient of variation plots"),
-        uiOutput("coefv_plots")
-        
-      )
-    )
-  )
+        tabsetPanel(
+          
+          # Subtab Standard controls
+          tabPanel(
+            "Levey-Jennings - Standard Controls",
+            # h4("Levey-Jennings plots - Standard controls"),
+            plotlyOutput("levey_jennings_standard_plot", height = "2600px")
+          ),
+          
+          # Subtab Background controls
+          tabPanel(
+            "Levey-Jennings - Background",
+            # h4("Levey-Jennings plots - Background controls"),
+            plotlyOutput("levey_jennings_background_plot", height = "2600px")
+            ),
+          
+          # Subtab Coefficient of variation
+          tabPanel(
+            "Coefficient of variation",
+            h4("Coefficient of variation plots"),
+            uiOutput("coefv_plots")
+          )))))
 }
 
 normalisation_ui <- function(){
@@ -2063,29 +2069,29 @@ server <- function(input, output, session) {
       )
     })
 
-    ## Generate Levey-Jennings plots for each antigen
-    output$levey_jennings_plots <- renderUI({
-      req(input$fileUpload, ag())
-      
-      n_ags <- length(ag())
-      plot_height <- max(600, ceiling(n_ags / 3) * 280)
-      
-      tagList(
-        h5(paste("Standard controls", input$levey_dilution)),
-        plotlyOutput(
-          "levey_jennings_standard_plot",
-          height = paste0(plot_height, "px")
-        ),
-        
-        hr(),
-        
-        h5("Background controls"),
-        plotlyOutput(
-          "levey_jennings_background_plot",
-          height = paste0(plot_height, "px")
-        )
-      )
-    })
+    # ## Generate Levey-Jennings plots for each antigen
+    # output$levey_jennings_plots <- renderUI({
+    #   req(input$fileUpload, ag())
+    #   
+    #   n_ags <- length(ag())
+    #   plot_height <- max(600, ceiling(n_ags / 3) * 280)
+    #   
+    #   tagList(
+    #     h5(paste("Standard controls", input$levey_dilution)),
+    #     plotlyOutput(
+    #       "levey_jennings_standard_plot",
+    #       height = paste0(plot_height, "px")
+    #     ),
+    #     
+    #     hr(),
+    #     
+    #     h5("Background controls"),
+    #     plotlyOutput(
+    #       "levey_jennings_background_plot",
+    #       height = paste0(plot_height, "px")
+    #     )
+    #   )
+    # })
     #     fluidRow(
     #         lapply(ag(), function(antigen) {
     #             column(6,
@@ -2106,25 +2112,36 @@ server <- function(input, output, session) {
     ## Standard control Levey-Jennings plot
     output$levey_jennings_standard_plot <- renderPlotly({
       
-      req(input$fileUpload)
-      req(input$levey_dilution)
+      req(input$fileUpload, input$levey_dilution, d(), ag())
       
       all_data <- d()$combineddatesplates
       
-      print(unique(all_data$Sample))
-      print(std_labels())
-      print(input$levey_dilution)
+      # Get the submitted standard-to-dilution mapping
+      mapping <- standard_mapping()
+      req(mapping)
       
-      standard_data <- all_data[grepl(std_labels(), all_data$Sample, perl = TRUE), , drop = FALSE]
+      # Standardise dilution formatting for comparison
+      clean_dilution <- function(x) {
+        x <- gsub(":", "/", as.character(x), fixed = TRUE)
+        gsub("\\s+", "", x)
+      }
       
-      # dilution_pattern <- paste0(input$levey_dilution, "(?![0-9])")
+      selected_labels <- mapping$Sample[clean_dilution(mapping$Dilution) == clean_dilution(input$levey_dilution)]
       
-      standard_data <- standard_data[grepl(input$levey_dilution, standard_data$Sample, fixed = TRUE), , drop = FALSE]
+      # Match the full sample labels exactly
+      standard_data <- all_data[tolower(trimws(as.character(all_data$Sample))) %in%tolower(trimws(as.character(selected_labels))), , drop = FALSE]
+      
+      print("Selected standard samples:")
+      print(unique(standard_data$Sample))
       
       validate(
         need(
+          length(selected_labels) > 0,
+          "No standard samples are assigned to this dilution."
+        ),
+        need(
           nrow(standard_data) > 0,
-          "No standard control samples were found for this dilution."
+          "No matching standard samples were found in the uploaded data."
         )
       )
       
@@ -2159,13 +2176,43 @@ server <- function(input, output, session) {
       
       all_data <- d()$combineddatesplates
       
-      # Identify background control samples
-      background_data <- all_data[grepl(bkg_labels(), all_data$Sample), , drop = FALSE]
+      # Read the background labels entered on the Upload tab
+      bkg_input <- if (is.null(input$bkg_labelInput)) {
+        ""
+      } else {
+        input$bkg_labelInput
+      }
+      
+      background_labels <- trimws(
+        unlist(strsplit(bkg_input, ",", fixed = TRUE))
+      )
+      
+      background_labels <- background_labels[nzchar(background_labels)]
+      
+      # Match the complete sample names exactly
+      background_data <- all_data[
+        tolower(trimws(as.character(all_data$Sample))) %in%
+          tolower(background_labels),
+        ,
+        drop = FALSE
+      ]
+      
+      print("Background labels entered:")
+      print(background_labels)
+      
+      print("Background samples actually selected:")
+      print(unique(background_data$Sample))
+      
+      print(paste("Number of background observations:", nrow(background_data)))
       
       validate(
         need(
+          length(background_labels) > 0,
+          "Please enter your background sample labels on the Upload tab."
+        ),
+        need(
           nrow(background_data) > 0,
-          "No background control samples were found."
+          "No matching background samples were found."
         )
       )
       

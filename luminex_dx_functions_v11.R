@@ -1588,6 +1588,7 @@ levey.jennings.plot <- function(sample_data, ag_list, plot_title) {
           "Outside 3 SD"
         ),
         name = "Control variation") +
+      geom_line() +
       guides(color = "none") +
       ggplot2::geom_hline(data = reference_lines, ggplot2::aes(yintercept = Value, linetype = Line), colour = "grey35", linewidth = 0.6) +
       ggplot2::facet_wrap(~ Antigen, scales = "free_y", ncol = 3) +
