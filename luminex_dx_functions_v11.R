@@ -1490,25 +1490,37 @@ levey.jennings <- function (data, std_label, blank_label, dilution, ag_list, by_
 ### ### ### ### ### ### ### ### ### ### ##  
 levey.jennings.plot <- function(sample_data, ag_list, plot_title, average_by_plate = FALSE) {
     
-    # Keep only the columns needed for plotting
-    plot_data <- sample_data %>%
-      dplyr::select(plate, Sample, all_of(ag_list)) %>%
-      pivot_longer(
-        cols = all_of(ag_list),
-        names_to = "Antigen",
-        values_to = "MFI"
-      ) %>%
-      mutate(
-        Plate = factor(as.character(plate)),
-        MFI = suppressWarnings(as.numeric(as.character(MFI)))
-      ) %>%
-      filter(is.finite(MFI))
+  plot_data <- sample_data %>%
+    dplyr::select(plate, Sample, all_of(ag_list)) %>%
+    pivot_longer(
+      cols = all_of(ag_list),
+      names_to = "Antigen",
+      values_to = "MFI"
+    ) %>%
+    mutate(
+      Plate = factor(as.character(plate)),
+      MFI = suppressWarnings(as.numeric(as.character(MFI)))
+    ) %>%
+    filter(is.finite(MFI))
+  
+  if (nrow(plot_data) == 0) {
+    stop("No valid MFI values were found for this plot.")
+  }
+  
+  if (average_by_plate == TRUE){
     
-    if (nrow(plot_data) == 0) {
-      stop("No valid MFI values were found for this plot.")
-    }
+    plot_data <- plot_data %>%
+      group_by(plate, Antigen) %>%
+      summarise(
+        Plate = first(Plate),
+        MFI = mean(MFI, na.rm = TRUE),
+        # Sample = "Average background",
+        .groups = "drop"
+      )
     
-    # Calculate the mean and SD across all uploaded plates
+  } 
+    
+    
     reference_stats <- plot_data %>%
       group_by(Antigen) %>%
       summarise(
@@ -1517,7 +1529,7 @@ levey.jennings.plot <- function(sample_data, ag_list, plot_title, average_by_pla
         .groups = "drop"
       )
     
-    # Classify point based on if it is outside SD and by how much
+    
     plot_data <- plot_data %>%
       left_join(reference_stats, by = "Antigen") %>%
       dplyr::mutate(
@@ -1529,7 +1541,7 @@ levey.jennings.plot <- function(sample_data, ag_list, plot_title, average_by_pla
           TRUE ~ "Outside 3 SD"),
         SD_category = factor(SD_category, levels = c("Within 1 SD", "Outside 1 SD", "Outside 2 SD", "Outside 3 SD")))
     
-    # Create the mean and SD reference lines
+    # Mean and SD lines
     reference_lines <- dplyr::bind_rows(
       # Mean line
       reference_stats %>% transmute(Antigen, Line = "Mean", Value = Mean),
@@ -1556,35 +1568,20 @@ levey.jennings.plot <- function(sample_data, ag_list, plot_title, average_by_pla
         )
       )
     
-    if (average_by_plate == FALSE){
-      
-      plot_data <- plot_data
-      
-    } else {
-      
-      plot_data <- plot_data %>%
-        group_by(plate, Antigen) |>
-        dplyr::mutate(
-          MFI = mean(MFI, na.rm = TRUE),
-          .groups = "drop"
-        )
-    }
+    # Hover label
+    plot_data$HoverLabel <- paste0(
+      # "<b>Standard sample:</b> ", plot_data$Sample,
+      # "<br><b>Antigen:</b> ", plot_data$Antigen,
+      "<br><b>MFI:</b> ",format(round(plot_data$MFI, 1), big.mark = ",")
+    )
     
-    # Create the faceted plot
+    # Plot
     p <- ggplot2::ggplot(
       plot_data,
-      aes(x = Plate, y = MFI,
-        text = paste0(
-          "<b>Plate:</b> ", Plate,
-          "<br><b>Sample:</b> ", Sample,
-          "<br><b>Antigen:</b> ", Antigen,
-          "<br><b>MFI:</b> ", round(MFI, 1))
-      )
-    ) +
-      geom_hline(data = reference_lines, aes(yintercept = Value, linetype = Line), colour = "grey35", linewidth = 0.6) +
-      facet_wrap(~ Antigen, scales = "free_y", ncol = 2, drop = TRUE) +
-      geom_point(aes(colour = SD_category), size = 2.5) +
-      geom_line() + 
+      aes(x = Plate, y = MFI)) + 
+      geom_hline(data = reference_lines, aes(yintercept = Value, linetype = Line), inherit.aes = FALSE, colour = "grey", linewidth = 0.5) +
+      geom_line(aes(group = 1), colour = "grey35", linewidth = 0.6) + 
+      geom_point(aes(text = HoverLabel, colour = SD_category), size = 2.5) +
       scale_colour_manual(values = c(
           "Within 1 SD" = "#2684C7",
           "Outside 1 SD" = "#F0E442", # "#F4C542"
@@ -1610,20 +1607,30 @@ levey.jennings.plot <- function(sample_data, ag_list, plot_title, average_by_pla
         x = "Plate",
         y = "Median MFI"
       ) +
-      theme_minimal(base_size = 12) +
+      theme_minimal() +
       theme(
-        axis.text.x = element_text(angle = 35, hjust = 1),
-        # aspect.ratio = 0.8,
-        strip.text = element_text(face = "bold", size = 10),
+        # Text size
+        strip.text = element_text(size = 15),
+        axis.text.y = element_text(size = 12),
+        axis.text.x = element_text(hjust = 1,size = 12),
+        axis.title = element_text(size = 15),
+        plot.title = element_text(size = 15, face = "bold"),
         legend.position = "bottom",
-        panel.spacing = unit(0.3, "lines"),
-        legend.box.margin = margin(t = -10),
-        legend.margin = margin(t = -5),
-        plot.margin = margin(2, 2, 2, 2)
-      )
+        
+        # Spacing of grid in facet_wrap
+        aspect.ratio = 1,
+        panel.spacing.y = grid::unit(1.5, "lines"),
+        panel.spacing.x = grid::unit(1, "lines"),
+        
+        # White background and no grid
+        panel.border = element_blank(), panel.grid.major = element_blank(), panel.grid.minor = element_blank(), axis.line = element_line(colour = "black")
+      ) +
+      
+      facet_wrap(~ Antigen, scales = "free_y", ncol = 2, drop = TRUE)
     
     return(p)
-  }
+  
+}
   
 
 

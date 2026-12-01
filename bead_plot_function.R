@@ -168,11 +168,11 @@ plot_beads_by_well <- function(plate_data, plate_name = NULL, threshold = input$
     scale_x_discrete(breaks = x_breaks) +
     labs(title = ifelse(is.null(plate_name), "Bead counts by well", paste("Bead counts:", plate_name))) +
     theme_minimal() +
-    theme(strip.text = element_text(size=20),
-          axis.text.y = element_text(size=15),
-          axis.text.x = element_text(hjust = 1, size=15), # angle = 45 (makes the label tilted if needing to fit for size)
-          axis.title = element_text(size = 18),
-          plot.title  = element_text(size = 20, face = "bold"),
+    theme(strip.text = element_text(size=15),
+          axis.text.y = element_text(size=12),
+          axis.text.x = element_text(hjust = 1, size=12), # angle = 45 (makes the label tilted if needing to fit for size)
+          axis.title = element_text(size = 15),
+          plot.title  = element_text(size = 15, face = "bold"),
           legend.position="none") + # Remove legend
     facet_wrap(~Antigen, scales = "free_y", ncol = 2)
   

@@ -160,6 +160,9 @@ upload_tab_ui <- function() {
             "Plate Map",
             fluidPage(
               br(),
+              p("Please upload your data on the left. Once uploaded, you can use the 'Plate Map' to visualise the data entry onto the plate, and 'Upload Summary' to visualise the plates and antigens.", 
+                style = "font-size:120%"),
+              
               fluidRow(
                 # Dropdown for plate selection
                 column(6, uiOutput("plate_selection_control"))
@@ -178,9 +181,6 @@ upload_tab_ui <- function() {
               fluidRow(
                 column(12, align = "center", h1("Luminex Data Analysis"))
               ),
-              p("Please upload your data on the left. Once uploaded, you can use the 'Plate Map' tab to visualize the layout.", 
-                style = "font-size:120%"),
-              hr(),
               h5(strong("Data Overview"), style = "font-size:150%", align = "center"),
               div(style = "font-size:120%;", tableOutput("upload_summary")),
               br(),
@@ -579,7 +579,8 @@ server <- function(input, output, session) {
   
   # Set up dilutions
     # Defines a default set of dilutions
-    dilutions <- c("1/31250","1/6250","1/1250","1/250","1/50")
+    # dilutions <- c("1/31250","1/6250","1/1250","1/250","1/50")
+    dilutions <- c()
     
     # Add text to home button on what the value the dilutions are set to
     output$dilutions <- renderText(paste("The default dilutions are set to", paste(dilutions,collapse=", "),". If you have your own dilutions, then you can manually update this here. Please separate the dilutions with a comma."))
@@ -658,9 +659,7 @@ server <- function(input, output, session) {
         need(
           length(labels) == length(dilutions),
           paste(
-            "You entered", length(labels), "standard labels but",
-            length(dilutions), "dilutions.",
-            "Please enter the same number of each, in the same order."
+            "You entered ", length(labels), " standard control labels but ", length(dilutions), " dilutions. Please enter the same number of each, in the same order."
           )
         )
       )
@@ -1221,46 +1220,9 @@ server <- function(input, output, session) {
     matched
   })
   
-  # ------ Size concordance plots like with the bead-count plots ------ #
-  output$concordance_plot_ui <- renderUI({
-    
-    req(concordance_data()) #, input$concordance_antigens)
-    
-    selected_antigens <- unique(concordance_data()$Antigen) # intersect(input$concordance_antigens, unique(concordance_data()$Antigen))
-    
-    req(length(selected_antigens) > 0)
-    
-    n_ags <- length(selected_antigens)
-    n_rows <- ceiling(length(selected_antigens) / 3)
-    plot_height <- max(600, n_rows * 320)
-    
-    plotlyOutput("concordance_plot", height = paste0(plot_height, "px"))
-  })
   
-  # output$concordance_plot_ui <- renderUI({
-  #   
-  #   req(concordance_data(), input$concordance_antigens)
-  #   
-  #   selected_antigens <- intersect(
-  #     input$concordance_antigens,
-  #     unique(concordance_data()$Antigen)
-  #   )
-  #   
-  #   req(length(selected_antigens) > 0)
-  #   
-  #   # Three antigen plots per row
-  #   n_rows <- ceiling(length(selected_antigens) / 3)
-  #   
-  #   # Approximate square panels
-  #   plot_height <- max(400, n_rows * 300)
-  #   
-  #   plotlyOutput(
-  #     "concordance_plot",
-  #     height = paste0(plot_height, "px")
-  #   )
-  # })
   
-  # ----- Plot one concordance scatterplot per antigen ----- #
+  # ----- Plot one concordance scatterplot per antigen ----- 
   output$concordance_plot <- plotly::renderPlotly({
     
     req(concordance_data()) #, input$concordance_antigens)
@@ -1279,10 +1241,6 @@ server <- function(input, output, session) {
     
     # Order in antigen selection
     df$Antigen <- factor(df$Antigen, levels = selected_antigens)
-    
-    n_ags <- length(selected_antigens)
-    n_rows <- ceiling(length(selected_antigens) / 2)
-    plot_height <- max(600, n_rows * 320)
     
     # Create informative hover labels for every point
     df$HoverLabel <- paste0(
@@ -1327,6 +1285,22 @@ server <- function(input, output, session) {
       ) %>%
       plotly::config(responsive = TRUE)
    })
+  
+  # ------ Size concordance plots like with the bead-count plots ------ #
+  output$concordance_plot_ui <- renderUI({
+    
+    req(concordance_data()) #, input$concordance_antigens)
+    
+    selected_antigens <- unique(concordance_data()$Antigen) # intersect(input$concordance_antigens, unique(concordance_data()$Antigen))
+    
+    req(length(selected_antigens) > 0)
+    
+    n_ags <- length(selected_antigens)
+    n_rows <- ceiling(length(selected_antigens) / 2)
+    plot_height <- max(600, n_rows * 320)
+    
+    plotlyOutput("concordance_plot", height = paste0(plot_height, "px"))
+  })
 
   
   # ---- Concordance stats table by antigen ----- #
@@ -2081,7 +2055,7 @@ server <- function(input, output, session) {
     #   req(input$fileUpload, ag())
     #   
     #   n_ags <- length(ag())
-    #   plot_height <- max(600, ceiling(n_ags / 3) * 280)
+    #   plot_height <- max(600, ceiling(n_ags / 2) * 280)
     #   
     #   tagList(
     #     h5(paste("Standard controls", input$levey_dilution)),
@@ -2127,14 +2101,6 @@ server <- function(input, output, session) {
       
       selected_labels <- mapping$Sample[mapping$Standard == input$levey_standard_curve]
       
-      # # Standardise dilution formatting for comparison
-      # clean_dilution <- function(x) {
-      #   x <- gsub(":", "/", as.character(x), fixed = TRUE)
-      #   gsub("\\s+", "", x)
-      # }
-      
-      # selected_labels <- mapping$Sample[clean_dilution(mapping$Dilution) == clean_dilution(input$levey_dilution)]
-      
       # Match the full sample labels exactly
       standard_data <- all_data[trimws(as.character(all_data$Sample)) %in% trimws(as.character(selected_labels)), , drop = FALSE]
       
@@ -2151,19 +2117,18 @@ server <- function(input, output, session) {
         )
       )
       
-      p <- levey.jennings.plot(sample_data = standard_data, ag_list = ag(), plot_title = paste("Levey-Jennings plots -", input$levey_dilution))
+      p <- levey.jennings.plot(sample_data = standard_data, ag_list = ag(), plot_title = paste("Levey-Jennings plots -", input$levey_standard_curve))
       
-      # plot_height <- max(600, ceiling(length(unique(length(ag()))) / 3) * 280)
+      n_ags <- length(ag())
+      n_rows <- ceiling(n_ags / 2)
+      plot_height <- max(600, n_rows * 220)
       
-      plotly::ggplotly(
-        p,
-        tooltip = "text"
-      ) %>%
+      plotly::ggplotly(p, height = plot_height, tooltip = "text") %>%
         plotly::layout(
-          legend = list(
-            orientation = "h", x = 0.5, xanchor = "center", y = 0, yanchor = "bottom"),
-          margin = list(t = 40, b = 60)
-        )
+          # autosize = TRUE,
+          margin = list(l = 65, r = 25, t = 80, b = 65) # margin = list(t = 40, b = 60)
+        ) %>%
+      plotly::config(responsive = TRUE)
     })
     
       # Update the Levey Jennings Standard plot to be same height as the beads
@@ -2172,8 +2137,8 @@ server <- function(input, output, session) {
         req(ag())
         
         n_ags <- length(ag())
-        
-        plot_height <- max(600, ceiling(n_ags / 2) * 450)
+        n_rows <- ceiling(n_ags / 2)
+        plot_height <- max(600, n_rows * 220)
         
         plotlyOutput(
           "levey_jennings_standard_plot",
@@ -2232,23 +2197,12 @@ server <- function(input, output, session) {
       p <- levey.jennings.plot(sample_data = background_data, ag_list = ag(), plot_title = "Levey-Jennings plots - Background controls", average_by_plate = TRUE)
       
       # plot_height <- max(600, ceiling(length(unique(length(ag()))) / 2) * 280)
-      plotly::ggplotly(
-        p,
-        tooltip = "text"
-      ) %>%
+      plotly::ggplotly(p, tooltip = "text") %>%
         plotly::layout(
-          legend = list(
-            orientation = "h",
-            x = 0.5,
-            xanchor = "center",
-            y = 0,
-            yanchor = "bottom"
-          ),
-          margin = list(
-            t = 40,
-            b = 60
-          )
-        )
+          autosize = TRUE,
+          margin = list(l = 65, r = 25, t = 80, b = 65) # margin = list(t = 40, b = 60)
+        ) %>%
+        plotly::config(responsive = TRUE)
     })
         
         # Update the levey jennings background plots to be same height as beads
@@ -2290,19 +2244,8 @@ server <- function(input, output, session) {
                    target_dilution = "1/1250" )
                }) )
       ) })
-    
+  # ---- Bead Count Plot ----  
   # Generate low bead plot for each antigen
-    output$bead_count_ui_dynamic <- renderUI({
-      req(bead_data())
-      req(input$plate_selection)
-      
-      n_ags <- length(bead_data()$ags)
-      n_rows <- ceiling(n_ags / 2)
-      plot_height <- max(600, n_rows * 220)
-      
-      plotlyOutput("bead_count_plots", height = paste0(plot_height, "px"))
-    })
-    
     output$bead_count_plots <- renderPlotly({
       req(bead_data())
       req(input$plate_selection)
@@ -2321,6 +2264,18 @@ server <- function(input, output, session) {
       
       ggplotly(p, height = plot_height, tooltip = c("Well", "BeadCount"))
     })
+    
+      # Adjust height
+      output$bead_count_ui_dynamic <- renderUI({
+        req(bead_data())
+        req(input$plate_selection)
+        
+        n_ags <- length(bead_data()$ags)
+        n_rows <- ceiling(n_ags / 2)
+        plot_height <- max(400, n_rows * 220)
+        
+        plotlyOutput("bead_count_plots", height = paste0(plot_height, "px"))
+      })
     
   # Normalised Data & Plots
     ## Shows normalised matrix
